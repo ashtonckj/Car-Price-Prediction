@@ -1,0 +1,32 @@
+{
+  "stage": "b2_ensemble",
+  "stage_title": "B2 ensemble (tuned b1 models combined)",
+  "family": "Ensemble (Kernel Regression + KNN)",
+  "n_features": 435,
+  "n_train": 41265,
+  "n_test": 11831,
+  "models": {
+    "Stacking (Ridge)": {
+      "metrics": {
+        "RMSE": 26893.9098,
+        "MAE": 16178.5167,
+        "R2": 0.8918,
+        "MAPE": 14.635
+      },
+      "cv": null,
+      "fit_time_s": 305.59,
+      "predict_time_s": 232.43
+    },
+    "Blending (Optimal)": {
+      "metrics": {
+        "RMSE": 26935.2201,
+        "MAE": 16192.2655,
+        "R2": 0.8914,
+        "MAPE": 14.6513
+      },
+      "cv": null,
+      "fit_time_s": 305.59,
+      "predict_time_s": 232.43
+    }
+  }
+}

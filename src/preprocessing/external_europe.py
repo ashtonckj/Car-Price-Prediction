@@ -31,29 +31,35 @@ DOWNLOAD_URL = "https://huggingface.co/datasets/KTHESAT/european-used-cars-100k-
 MAD_PER_EUR = 10.77
 ROUND_PRICE_TO = 10      # MAD
 COLLECTION_YEAR = 2026   # snapshot of October 2026: later registration years are typing errors
+TRAINING_YEAR = 2024     # cars_full.csv snapshot year: shift Year by -(COLLECTION_YEAR - TRAINING_YEAR) so car age matches
 
 MIN_SEEN = 10  # training cars a Brand + Model needs to count as seen (= OneHotEncoder min_frequency in core_utils)
 
 BRAND_NAMES = {"MINI": "Mini", "SEAT": "Seat", "CUPRA": "Cupra", "Andere": "Autres", "Sonstige": "Autres"}
 
-# Moroccan equipment item -> words that mark it in the (German) equipment list, lower case
+# Moroccan equipment item -> words that mark it in the listing's equipment list (DE/FR/IT/ES/NL), lower case
 EQUIPMENT = {
-    "Electric Windows": ["fensterheber"],
+    "Electric Windows": ["fensterheber", "vitres électr", "vitres electr", "alzacristalli", "elevalunas", "elektrische ramen"],
     "CD/MP3/Bluetooth": ["bluetooth", "mp3", "cd"],
-    "Alloy Wheels": ["leichtmetallfelgen"],
-    "Air Conditioning": ["klima"],
+    "Alloy Wheels": ["leichtmetallfelgen", "alufelgen", "jantes", "cerchi in lega", "llantas de aleación", "lichtmetalen velgen"],
+    "Air Conditioning": ["klima", "climatisation", "climatizzatore", "aire acondicionado", "climatizador", "airco"],
     "Airbags": ["airbag"],
-    "Central Locking": ["zentralverriegelung"],
-    "Rear Camera": ["kamera"],
+    "Central Locking": ["zentralverriegelung", "verrouillage central", "chiusura centralizzata", "cierre centralizado", "centrale vergrendeling"],
+    "Rear Camera": ["kamera", "camera", "caméra", "telecamera", "cámara"],
     "ABS": ["abs"],
-    "Leather Seats": ["lederausstattung", "teilleder", "vollleder"],
-    "Speed Limiter": ["geschwindigkeitsbegrenzer"],
-    "Cruise Control": ["tempomat"],
-    "Parking Sensors": ["einparkhilfe", "parksensor"],
-    "Onboard Computer": ["bordcomputer"],
+    "Leather Seats": ["lederausstattung", "teilleder", "vollleder", "voll-leder", "leder", "cuir", "pelle", "cuero"],
+    "Speed Limiter": ["geschwindigkeitsbegrenzer", "limiteur de vitesse", "limitatore di velocità", "limitador de velocidad", "snelheidsbegrenzer"],
+    "Cruise Control": ["tempomat", "cruise control", "régulateur de vitesse", "regulateur de vitesse", "regolatore di velocità", "control de velocidad"],
+    "Parking Sensors": ["einparkhilfe", "parksensor", "aide au stationnement", "aides au stationnement", "capteurs", "parcheggio", "aparcamiento", "parkeersensor"],
+    "Onboard Computer": ["bordcomputer", "ordinateur de bord", "computer di bordo", "ordenador de a bordo", "boordcomputer"],
     "ESP": ["esp"],
-    "Navigation System/GPS": ["navigationssystem"],
-    "Sunroof": ["schiebedach", "panorama"],
+    "Navigation System/GPS": ["navigationssystem", "navigation", "gps", "navigatore", "navegador", "navigatie"],
+    "Sunroof": ["schiebedach", "panorama", "toit ouvrant", "toit panoram", "tetto apribile", "tetto panoram", "techo solar", "techo panorám", "schuifdak", "panoramadak"],
+}
+
+DOOR_BY_BODY_TYPE = {
+    "Cabrio": 2, "Cabriolet": 2, "SportsCar": 2, "Coupé": 2,
+    "Limousine": 5, "EstateCar": 5, "OffRoad": 5, "Van": 5, "Kombi": 5,
 }
 
 
@@ -62,8 +68,11 @@ def clean_model_name(brand, model):
     car differently; an unknown model is still fine (the encoder treats it like a rare model)."""
     m = full.clean_model(brand, model)
     m = re.sub(r"\s*\(.*?\)", "", m).replace(" variant", "").strip()       # 'aygo (x)' -> 'aygo', 'passat variant' -> 'passat'
-    if brand == "BMW" and re.fullmatch(r"[1-8]\d\d[a-z]*", m):           # '320', '118i' -> 'serie 3', 'serie 1'
-        return f"serie {m[0]}"
+    if brand == "BMW":
+        if re.fullmatch(r"[1-8]\d\d[a-z]*", m):                           # '320', '118i' -> 'serie 3', 'serie 1'
+            return f"serie {m[0]}"
+        if re.fullmatch(r"2\d\d\s+active tourer", m):
+            return "serie 2"
     if brand == "Mercedes-Benz":
         found = re.fullmatch(r"(a|b|c|e|s|g|v|cla|cls|gla|glc|gle|gls|glk|ml|sl|slk)( klasse|\s?\d+.*)", m)
         if found:                                                        # 'c 220', 'c klasse' -> 'classe c'
@@ -75,6 +84,17 @@ def clean_model_name(brand, model):
             return "cabrio"
         if "cooper" in m:                                                # 'cooper s', 'john cooper works' -> 'cooper'
             return "cooper"
+        if m.startswith("one"):                                          # 'one d', 'one clubman' -> 'one'
+            return "one"
+    if brand == "Kia" and m.startswith("cee'd"):
+        return "ceed"
+    if brand == "Volkswagen" and m == "tiguan allspace":
+        return "tiguan"
+    if brand == "Fiat":
+        if m == "500c":
+            return "500"
+        if m == "500l cross":
+            return "500l"
     if brand == "MG" and m in ("hs", "ehs"):
         return "mg hs" if m == "hs" else "hs phev"
     return m
@@ -109,10 +129,18 @@ def gearbox(text):
 
 
 def equipment_amount(text):
-    """Number of the Moroccan data's 16 equipment items found in the listing's list; NaN if none is found."""
+    """Number of the Moroccan data's 16 equipment items found in the listing's list or category dict; NaN if none is found."""
     try:
-        items = [str(i).lower() for i in json.loads(text)]
+        obj = json.loads(text)
     except (TypeError, ValueError):
+        return np.nan
+    if isinstance(obj, dict):  # AutoScout24 stores {"Komfort": [...], "Sicherheit": [...], ...}
+        items = [str(i).lower() for vals in obj.values() if isinstance(vals, list) for i in vals]
+    elif isinstance(obj, list):
+        items = [str(i).lower() for i in obj]
+    else:
+        return np.nan
+    if not items:
         return np.nan
     found = sum(any(word in item for item in items for word in words) for words in EQUIPMENT.values())
     return found if found else np.nan
@@ -150,12 +178,20 @@ def preprocess(df: pd.DataFrame) -> pd.DataFrame:
     df = df[df["Price"].between(full.MIN_PRICE, full.MAX_PRICE)].copy()
     df = df[~df["price_eur"].round().astype(int).map(full.is_placeholder_price)]
 
-    # Brand / Model / Year
+    # Brand / Model / Year (align Year to the training snapshot so car age matches cars_full.csv)
     df = df.dropna(subset=["make", "model"])
     df = df[df["first_registration_year"] <= COLLECTION_YEAR]
     df["Brand"] = df["make"].map(full.clean_brand).replace(BRAND_NAMES)
     df["Model"] = [clean_model_name(b, m) for b, m in zip(df["Brand"], df["model"])]
-    df["Year"] = df["first_registration_year"].astype(int)
+    df["Year"] = df["first_registration_year"].astype(int) - (COLLECTION_YEAR - TRAINING_YEAR)
+
+    # Drop salvage / accident-damaged listings (but keep "unfallfrei" = accident-free)
+    ver = df["version"].fillna("").str.lower()
+    damaged = (
+        (ver.str.contains("unfall", regex=False) & ~ver.str.contains("unfallfrei", regex=False))
+        | ver.str.contains("motorschaden|getriebeschaden|bastler|defekt|schlacht", regex=True)
+    )
+    df = df[~damaged].copy()
 
     # Price far from similar cars (same rule and tolerance as full.py)
     df = full.drop_price_outliers(df)
@@ -167,8 +203,9 @@ def preprocess(df: pd.DataFrame) -> pd.DataFrame:
     df["Mileage"] = df["mileage_km"].map(mileage_range).map(full.mileage_midpoint)
     df["Equipment Amount"] = df["equipment"].map(equipment_amount)
     df["Fiscal Power Above 41"] = 0
-    for missing in ("Condition", "Number of Doors", "Fiscal Power (CV)"):  # not in this dataset
-        df[missing] = np.nan
+    df["Condition"] = np.where((df["first_registration_year"] >= COLLECTION_YEAR - 1) & (df["mileage_km"] <= 100), 6, np.nan)
+    df["Number of Doors"] = df["body_type"].map(DOOR_BY_BODY_TYPE)
+    df["Fiscal Power (CV)"] = np.nan  # horsepower is not Moroccan Fiscal Power (CV); filled by the saved model
 
     df = df.dropna(subset=["Fuel", "Gearbox"])
     seen, (low, high) = training_reference()

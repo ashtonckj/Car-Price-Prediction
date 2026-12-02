@@ -30,7 +30,7 @@ CURVE_METADATA = {
         "xlabel": "Polynomial degree (simple -> complex)",
         "categorical": True,
         "order": ["2", "3", "4", "5", "6", "7", "8"],
-        "zoom_values": ["2", "3", "4"],
+        "zoom_values": ["2", "3"],
         "legend": ("upper left", None),
     },
     "random_forest_max_depth": {
@@ -62,7 +62,17 @@ CURVE_METADATA = {
 # (column, line style, colour, label, line width, marker size); dashed = default (a2), solid = tuned (b1)
 A2_LINES = [("train_RMSE", "o--", "#6baed6", "Default Train (a2)", 1.5, 4), ("val_RMSE", "o--", "#fd8d3c", "Default Val (a2)", 2.0, 5)]
 B1_LINES = [("train_RMSE", "s-", "#08519c", "Tuned Train (b1)", 2.0, 5), ("val_RMSE", "s-", "#d94701", "Tuned Val (b1)", 2.5, 6)]
-BILLIONS = plt.FuncFormatter(lambda v, _: f"{v / 1e9:,.0f} bn")
+def compact_axis(v, _):
+    """Short y labels: 28k for normal values, 5×10^35 for blow-ups."""
+    if v == 0:
+        return "0"
+    if abs(v) < 1e6:
+        return f"{v / 1e3:,.0f}k"
+    exp = int(np.floor(np.log10(abs(v))))
+    return rf"${v / 10**exp:.0f}\times10^{{{exp}}}$"
+
+
+BILLIONS = plt.FuncFormatter(compact_axis)
 
 
 def column(data_map, values, name):

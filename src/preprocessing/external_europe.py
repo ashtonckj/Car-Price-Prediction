@@ -38,6 +38,16 @@ TRAINING_YEAR = 2024     # cars_full.csv snapshot year: shift Year by -(COLLECTI
 AGE_BANDS = [-1, 3, 7, 12, 20, 100]  # years, for the Condition fill
 MILEAGE_BAND_QUANTILES = [0.2, 0.4, 0.6, 0.8]  # training mileage quintiles, for the Condition fill
 MIN_SEEN = 10  # training cars a Brand + Model needs to count as seen (= OneHotEncoder min_frequency in core_utils)
+PRICE_TOLERANCE = 0.5  # max log-price deviation from same Brand+Model+Fuel median after year-trend adjustment (~1.65x)
+
+BAD_LISTING_RE = (
+    r"motorschaden|getriebeschaden|bastler|defekt|schlacht|"
+    r"accident[ée]|épave|epave|pour pi[eè]ces|non roulant|"
+    r"incidentat[ao]|sinistrat[ao]|non marciante|guast[ao]|ricambi|"
+    r"averiad[ao]|siniestr|despiece|"
+    r"schadeauto|sloop|"
+    r"salvage|spares|camper|wohnmobile|wohnmobil|bimobil|carado|kastenwagen|panzer|armoured|leasing|monatlich|cuota"
+)
 
 BRAND_NAMES = {"MINI": "Mini", "SEAT": "Seat", "CUPRA": "Cupra", "Andere": "Autres", "Sonstige": "Autres"}
 
@@ -84,6 +94,8 @@ def clean_model_name(brand, model):
     if brand == "Mini":
         if "countryman" in m:
             return "country man"
+        if "clubman" in m:
+            return "clubman"
         if "cabrio" in m:
             return "cabrio"
         if "cooper" in m:                                                # 'cooper s', 'john cooper works' -> 'cooper'
@@ -175,14 +187,50 @@ def fill_condition(df, train):
 
 def fiscal_power_from_hp(df, train):
     """Moroccan CV is not in the listings. The car's horsepower rank inside its Brand + Model + Fuel (European cars) picks
-    the training CV at the same rank: a 150 hp Golf diesel gets a higher CV than a 90 hp one. NaN for unseen groups."""
+    the training CV at the same rank: a 150 hp Golf diesel gets a higher CV than a 90 hp one. Falls back to Fuel rank
+    when (Brand, Model, Fuel) is unseen in training."""
     keys = ["Brand", "Model", "Fuel"]
     rank = df.groupby(keys)["power_hp"].rank(pct=True).fillna(0.5)
     sorted_cv = {k: np.sort(v.to_numpy()) for k, v in train.dropna(subset=["Fiscal Power (CV)"]).groupby(keys)["Fiscal Power (CV)"]}
-    def pick(key, r):
+    rank_fuel = df.groupby("Fuel")["power_hp"].rank(pct=True).fillna(0.5)
+    sorted_cv_fuel = {k: np.sort(v.to_numpy()) for k, v in train.dropna(subset=["Fiscal Power (CV)"]).groupby("Fuel")["Fiscal Power (CV)"]}
+
+    def pick(key, fuel, r, rf, has_hp):
         cv = sorted_cv.get(key)
-        return np.nan if cv is None else cv[min(int(r * len(cv)), len(cv) - 1)]
-    return [pick(k, r) for k, r in zip(zip(*(df[c] for c in keys)), rank)]
+        if cv is not None:
+            return cv[min(int(r * len(cv)), len(cv) - 1)]
+        if has_hp:
+            cv_f = sorted_cv_fuel.get(fuel)
+            if cv_f is not None:
+                return cv_f[min(int(rf * len(cv_f)), len(cv_f) - 1)]
+        return np.nan
+
+    return [
+        pick(k, f, r, rf, hp)
+        for k, f, r, rf, hp in zip(zip(*(df[c] for c in keys)), df["Fuel"], rank, rank_fuel, df["power_hp"].notna())
+    ]
+
+
+def drop_price_outliers(df: pd.DataFrame) -> pd.DataFrame:
+    """Remove scam/down-payment/mislabelled price outliers compared to cars of the same Brand + Model + Fuel
+    (falling back to Brand + Model for small groups) after removing the general age trend."""
+    log_price = np.log1p(df["Price"])
+    slope = np.polyfit(df["Year"], log_price, 1)[0]
+    adjusted = log_price - slope * df["Year"]
+
+    key_fuel = df["Brand"] + "|" + df["Model"] + "|" + df["Fuel"]
+    key_model = df["Brand"] + "|" + df["Model"]
+    fuel_median = adjusted.groupby(key_fuel).transform("median")
+    fuel_count = adjusted.groupby(key_fuel).transform("count")
+    model_median = adjusted.groupby(key_model).transform("median")
+    model_count = adjusted.groupby(key_model).transform("count")
+
+    typical = np.where(
+        fuel_count >= full.MIN_GROUP_SIZE,
+        fuel_median,
+        np.where(model_count >= full.MIN_GROUP_SIZE, model_median, adjusted.median()),
+    )
+    return df[(adjusted - typical).abs() <= PRICE_TOLERANCE].copy()
 
 
 def mileage_range(km) -> str:
@@ -214,16 +262,13 @@ def preprocess(df: pd.DataFrame) -> pd.DataFrame:
     df["Model"] = [clean_model_name(b, m) for b, m in zip(df["Brand"], df["model"])]
     df["Year"] = df["first_registration_year"].astype(int) - (COLLECTION_YEAR - TRAINING_YEAR)
 
-    # Drop salvage / accident-damaged listings (but keep "unfallfrei" = accident-free)
+    # Drop salvage / accident-damaged / camper / leasing listings (but keep "unfallfrei" = accident-free)
     ver = df["version"].fillna("").str.lower()
     damaged = (
         (ver.str.contains("unfall", regex=False) & ~ver.str.contains("unfallfrei", regex=False))
-        | ver.str.contains("motorschaden|getriebeschaden|bastler|defekt|schlacht", regex=True)
+        | ver.str.contains(BAD_LISTING_RE, regex=True)
     )
     df = df[~damaged].copy()
-
-    # Price far from similar cars (same rule and tolerance as full.py)
-    df = full.drop_price_outliers(df)
 
     # Columns of cars_full.csv
     df["Fuel"] = df["fuel_type"].map(main_fuel)
@@ -236,6 +281,7 @@ def preprocess(df: pd.DataFrame) -> pd.DataFrame:
     df["Number of Doors"] = df["body_type"].map(DOOR_BY_BODY_TYPE)
 
     df = df.dropna(subset=["Fuel", "Gearbox"])
+    df = drop_price_outliers(df)
     train, seen, (low, high) = training_reference()
     df = df[[pair in seen for pair in zip(df["Brand"], df["Model"])]].copy()  # only car models the saved models were trained on
     df["Log Price"] = np.log1p(df["Price"])

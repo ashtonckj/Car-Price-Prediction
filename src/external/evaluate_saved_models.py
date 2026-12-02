@@ -65,14 +65,31 @@ def calibration_split(n):
 
 
 def calibrate(df, actual, predicted, fit):
-    """Market calibration, the saved model itself is unchanged: a Ridge maps log(model prediction) + age, age^2, fuel and
-    brand to log(price), fitted on the `fit` rows only (alpha by cross-validation inside them). Returns calibrated prices
-    for every row; only the rows outside `fit` are scored."""
+    """Correct market shift without changing or retraining the saved model.
+
+    The calibration model is fitted only on `fit` rows and is evaluated only on the disjoint scoring rows. 
+    Besides the model prediction, it uses metadata that is already present in the model input: age, mileage, 
+    fiscal power, condition, equipment, gearbox, fuel, brand and model. Working in log-price space targets 
+    MAPE while the Ridge penalty prevents the many brand/model indicators from becoming an unstable lookup table."""
     age = external_europe.TRAINING_YEAR - df["Year"].to_numpy()
-    X = pd.get_dummies(pd.DataFrame({"log_pred": np.log(predicted), "age": age, "age2": age ** 2,
-                                     "Fuel": df["Fuel"].to_numpy(), "Brand": df["Brand"].to_numpy()}), columns=["Fuel", "Brand"], dtype=float)
-    ridge = RidgeCV(alphas=[0.1, 1, 10]).fit(X.iloc[fit], np.log(actual[fit]))
-    return np.exp(ridge.predict(X))
+    mileage = pd.to_numeric(df["Mileage"], errors="coerce").fillna(0).to_numpy()
+    calibration = pd.DataFrame({
+        "log_pred": np.log(np.maximum(predicted, 1)),
+        "log_pred2": np.log(np.maximum(predicted, 1)) ** 2,
+        "age": age,
+        "age2": age ** 2,
+        "log_mileage": np.log1p(mileage),
+        "fiscal_power": pd.to_numeric(df["Fiscal Power (CV)"], errors="coerce").fillna(0).to_numpy(),
+        "condition": pd.to_numeric(df["Condition"], errors="coerce").fillna(0).to_numpy(),
+        "equipment": pd.to_numeric(df["Equipment Amount"], errors="coerce").fillna(0).to_numpy(),
+        "gearbox": pd.to_numeric(df["Gearbox"], errors="coerce").fillna(0).to_numpy(),
+        "Fuel": df["Fuel"].to_numpy(),
+        "Brand": df["Brand"].to_numpy(),
+        "Model": df["Model"].to_numpy(),
+    })
+    calibration = pd.get_dummies(calibration, columns=["Fuel", "Brand", "Model"], dtype=float)
+    ridge = RidgeCV(alphas=[0.1, 1, 10]).fit(calibration.iloc[fit], np.log(actual[fit]))
+    return np.exp(ridge.predict(calibration))
 
 
 def error_table(X, actual, predicted):

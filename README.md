@@ -31,6 +31,8 @@ terminal which **stage** to use and which **models** to run (numbers separated b
 4. **Ensembles** — `src/ensemble/*.py`
 5. **Compare and check** — `src/analysis/comparison.py`, the complexity-curve scripts, `shap_analysis.py`
 6. **New data** — `src/external/evaluate_saved_models.py`
+7. **Web app** — `streamlit run app.py` (from the project folder): enter a car and get its predicted price from the best
+   b2 ensemble model. It needs the saved models, so run steps 3–4 first (or `git lfs pull`).
 
 The processed datasets are rebuilt automatically when missing, so the preprocessing scripts rarely need running by hand.
 
@@ -65,6 +67,7 @@ Car-Price-Prediction/
 ├── results/                              one folder per stage: metrics (JSON / CSV) and graphs
 ├── reports/                              one folder per stage: EDA figures
 ├── saved_models/                         one folder per stage: trained models with their preprocessing (.joblib)
+├── app.py                                Streamlit web app: price prediction with the best b2 ensemble
 ├── requirements.txt
 ├── README.md
 └── REPORT.md

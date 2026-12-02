@@ -1,7 +1,7 @@
 """Ensemble of the tuned distance-based models (Kernel Regression, KNN): Ridge stacking and optimal weighted blend.
 See src/shared/stacking.py. Results: results/b2_ensemble/KR_KNN_*."""
-from functools import partial
 import sys
+from functools import partial
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[2]

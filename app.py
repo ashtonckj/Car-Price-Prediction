@@ -15,7 +15,12 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.preprocessing.full import CONDITION_ORDER, FEATURE_COLUMNS, clean_brand, clean_model
+from src.preprocessing.full import (
+    CONDITION_ORDER,
+    FEATURE_COLUMNS,
+    clean_brand,
+    clean_model,
+)
 from src.shared.saved_models import fill_missing, load_bundle, predict_from_matrix
 
 MODEL_PATH = ROOT_DIR / "saved_models" / "b2_ensemble" / "PR_GB_KR_MLP_stacking_ridge.joblib"

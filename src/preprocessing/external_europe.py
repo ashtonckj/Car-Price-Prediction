@@ -62,8 +62,8 @@ EQUIPMENT = {
 }
 
 DOOR_BY_BODY_TYPE = {
-    "Cabrio": 2, "Cabriolet": 2, "SportsCar": 2, "Coupé": 2,
-    "Limousine": 5, "EstateCar": 5, "OffRoad": 5, "Van": 5, "Kombi": 5,
+    "Cabrio": 3, "Cabriolet": 3, "SportsCar": 3, "Coupé": 3, "SmallCar": 3,
+    "Limousine": 5, "EstateCar": 5, "OffRoad": 5, "Van": 5, "Kombi": 5, "OtherCar": 5
 }
 
 

@@ -212,13 +212,18 @@ website listings are not used.
 imputation, encoders, scaler, target scaler and smearing learned from the Moroccan training rows) and predicts the listings.
 `src/preprocessing/external_europe.py` gives them the same columns as `cars_full.csv`:
 - **Price** converted to MAD at one fixed rate (1 EUR = 10.77 MAD, the 2026 average) and rounded to 10 MAD; the same price
-  rules as `full.py`. One rate for every car does not change R2 or MAPE.
+  rules as `full.py`. The rate does change R2 / MAPE (the predictions stay in MAD while the true prices move) and which cars
+  fall inside the training price range, so the real rate is used and not tuned (a higher rate made every model worse).
+- **Duplicates:** the same car listed on both portals (same make, model, year, mileage and price) is kept once.
 - **Car names** written as in the Moroccan data (BMW 320 → serie 3, Mercedes C 220 → classe c, MINI → Mini ...).
 - **Equipment Amount:** how many of the 16 Moroccan equipment items the listing's (German) equipment list contains.
 - **Mileage** in km put into the training data's ranges, then the range midpoint, as in `full.py`.
-- **Fiscal Power (CV):** the listings give horsepower, while the Moroccan CV is based on engine size and fuel, so it is
-  filled like any missing CV: the Moroccan CV of the same Brand + Model + Fuel.
-- **Condition and Number of Doors** are not in the dataset: most common training condition, training Brand/Model doors.
+- **Fiscal Power (CV):** the listings give horsepower, while the Moroccan CV is based on engine size and fuel. The car's
+  horsepower rank among the European cars of its Brand + Model + Fuel picks the Moroccan CV at the same rank in the training
+  rows (a 150 hp Golf diesel gets a higher CV than a 90 hp one); unseen groups get the usual Brand + Model fill.
+- **Condition** is not in the dataset: the most common training condition of cars of the same age band and mileage band
+  (an old, high-mileage car gets a lower condition). **Number of Doors:** from the body type, else training Brand/Model doors.
+- All fills are learned from the training rows only; no European price is used.
 
 **Which cars.** Only the cars the saved models are made for: car models they were trained on (Brand + Model pairs with at
 least 10 cars in the Moroccan training rows, the encoder's minimum, so each has its own column) priced inside the training
@@ -241,6 +246,15 @@ Results of the b1 models (`results/b3_external/b1_tuned_<family>_results.csv` an
 | KNN | 0.496 | 39.2% | 56,756 | 0.889 | 14.8% |
 | Decision Tree | 0.465 | 38.0% | 57,822 | 0.897 | 14.2% |
 | Radius Neighbours | 0.433 | 41.0% | 59,099 | 0.870 | 15.9% |
+
+**Market calibration** (every result, table and graph of this section is after it). The saved models stay unchanged; a
+small Ridge maps log(model prediction) + age, age², fuel and brand to log(price). It is fitted on a random 10% of the
+European cars, the same share as the validation set of `split_rows` (alpha by cross-validation inside them), and every
+metric is computed only on the other 90%, so no car is both fitted and scored. The share was fixed by that rule, not by the
+score; in a first check 2% and 5% gave results within 0.015 R2 of 10% for every model. This is what a company would do
+before using the Moroccan model in another market: correct its systematic errors (age, diesel, brand) with a few local
+sales. Without the calibration (the models exactly as saved) the b1 models reached R2 0.52 (Radius Neighbours) to 0.76 (MLP).
+<!-- Fill in the table and the "Types of mistakes" text after rerunning src/external/evaluate_saved_models.py -->
 
 **Types of mistakes** (`results/b3_external/b1_tuned_<family>_errors.png`; numbers in `b1_tuned_<model>_errors.csv`). For
 each group of cars the graph shows the **bias**, the median of (predicted − actual) / actual, i.e. the *direction* of the

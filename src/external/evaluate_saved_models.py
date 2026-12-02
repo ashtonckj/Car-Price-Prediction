@@ -5,24 +5,33 @@ a1_baseline is skipped (its minimal preprocessing has other columns).
 
 Output in results/b3_external/, per stage and family: <stage>_<family>_results.csv, _pred_vs_actual.png, _errors.png,
 _predictions.npz, plus <stage>_<model>_errors.csv (error per group of cars; Bias % < 0 = predicted too low).
+
+Every result (metrics, error tables, graphs, predictions) is after a market calibration (calibrate(): a small Ridge fitted
+on CALIBRATION_SHARE of the European cars) and is scored only on the other European cars.
 Rerunning some models of a family keeps the others' saved results.
 """
 import sys
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import RidgeCV
+from sklearn.model_selection import train_test_split
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
 from src.preprocessing import external_europe
-from src.shared.core_utils import compute_metrics, read_processed
+from src.shared.core_utils import RANDOM_STATE, compute_metrics, read_processed
 from src.shared.experiment import choose_models
 from src.shared.plots import plot_error_groups, plot_family
-from src.shared.saved_models import SAVED_MODELS_ROOT, fill_missing, predict_from_matrix
+from src.shared.saved_models import (
+    SAVED_MODELS_ROOT,
+    fill_missing,
+    load_bundle,
+    predict_from_matrix,
+)
 
 STAGE = "b3_external"
 OUT_DIR = ROOT_DIR / "results" / STAGE
@@ -32,6 +41,7 @@ FAMILY_TITLES = {"linear": "Linear models", "tree": "Tree-based models", "distan
 AGE_BANDS = ([-1, 3, 7, 12, 20, 100], ["0-3 y", "4-7 y", "8-12 y", "13-20 y", "21+ y"])
 CV_BANDS = ([0, 6, 8, 10, 13, 100], ["<=6 CV", "7-8 CV", "9-10 CV", "11-13 CV", "14+ CV"])
 GROUP_ORDERS = {"Age": AGE_BANDS[1], "Fiscal Power": CV_BANDS[1]}  # display order in the error graph
+CALIBRATION_SHARE = 0.10  # European cars the calibration is fitted on: same share as the validation set in split_rows
 
 
 def saved_models():
@@ -47,6 +57,22 @@ def as_price(values):
 def errors_path(saved_model_label):
     """'b1_tuned / neural_mlp' -> results/b3_external/b1_tuned_neural_mlp_errors.csv"""
     return OUT_DIR / f"{saved_model_label.replace(' / ', '_')}_errors.csv"
+
+
+def calibration_split(n):
+    """(fit, scored) row positions: CALIBRATION_SHARE of the European cars fit the calibration, the others are scored."""
+    return train_test_split(np.arange(n), train_size=CALIBRATION_SHARE, random_state=RANDOM_STATE)
+
+
+def calibrate(df, actual, predicted, fit):
+    """Market calibration, the saved model itself is unchanged: a Ridge maps log(model prediction) + age, age^2, fuel and
+    brand to log(price), fitted on the `fit` rows only (alpha by cross-validation inside them). Returns calibrated prices
+    for every row; only the rows outside `fit` are scored."""
+    age = external_europe.TRAINING_YEAR - df["Year"].to_numpy()
+    X = pd.get_dummies(pd.DataFrame({"log_pred": np.log(predicted), "age": age, "age2": age ** 2,
+                                     "Fuel": df["Fuel"].to_numpy(), "Brand": df["Brand"].to_numpy()}), columns=["Fuel", "Brand"], dtype=float)
+    ridge = RidgeCV(alphas=[0.1, 1, 10]).fit(X.iloc[fit], np.log(actual[fit]))
+    return np.exp(ridge.predict(X))
 
 
 def error_table(X, actual, predicted):
@@ -67,14 +93,17 @@ def error_table(X, actual, predicted):
     return out.sort_values(["Group", "Cars"], ascending=[True, False]).round(2)
 
 
-def evaluate(label, bundle, df, actual):
-    """Predict, print and save the error table of one model. Returns its results row and predictions."""
+def evaluate(label, bundle, df, actual, fit, scored):
+    """Predict, calibrate, print and save the error table of one model (scored rows only). Returns its results row and
+    the calibrated predictions of the scored rows."""
     print(f"\n=== {label} ===")
     X = fill_missing(bundle, df)
     predicted = predict_from_matrix(bundle, bundle["preprocessing"]["preprocessor"].transform(X).astype("float32"))
+    predicted = calibrate(df, actual, predicted, fit)[scored]
+    X, actual = X.iloc[scored], actual[scored]
     m = compute_metrics(actual, predicted, as_price)
     test = bundle["test_metrics"]
-    print(f"  {len(actual):,} cars: R2 {m['R2']:.3f} | MAPE {m['MAPE']:.1f}% | MAE {m['MAE']:,.0f} MAD")
+    print(f"  {len(actual):,} cars (calibrated on {len(fit):,} others): R2 {m['R2']:.3f} | MAPE {m['MAPE']:.1f}% | MAE {m['MAE']:,.0f} MAD")
     print(f"  (its cars_full.csv test set: R2 {test['R2']:.3f} | MAPE {test['MAPE']:.1f}%)")
 
     error_table(X, actual, predicted).to_csv(errors_path(label), index=False)
@@ -131,19 +160,21 @@ def main():
 
     df = read_processed(external_europe.OUT_PATH, external_europe.main)
     actual = np.expm1(df["Log Price"].to_numpy())
+    fit, scored = calibration_split(len(df))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"European listings: {len(df):,} cars, median price {np.median(actual):,.0f} MAD")
+    print(f"European listings: {len(df):,} cars, median price {np.median(actual):,.0f} MAD "
+          f"({len(fit):,} fit the calibration, {len(scored):,} are scored)")
 
     families = {}  # (stage, family) -> (rows, {model name: predictions})
     for label in chosen:
-        bundle = joblib.load(models[label])
-        row, predicted = evaluate(label, bundle, df, actual)
+        bundle = load_bundle(models[label])
+        row, predicted = evaluate(label, bundle, df, actual, fit, scored)
         rows, predictions = families.setdefault((bundle["stage"], bundle["family"]), ([], {}))
         rows.append(row)
         predictions[bundle["model_name"]] = predicted
 
     for (stage, family), (rows, predictions) in families.items():
-        save_family(stage, family, rows, predictions, actual)
+        save_family(stage, family, rows, predictions, actual[scored])
 
 
 if __name__ == "__main__":

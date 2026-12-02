@@ -113,6 +113,22 @@ def fill_missing(bundle, X):
     return X.fillna(dict(zip(scaler.feature_names_in_, scaler.mean_)))
 
 
+def load_bundle(path):
+    """joblib.load of a saved model that also works without a GPU (a TabNet file saved on a GPU may hold CUDA tensors)."""
+    try:
+        import torch
+    except ImportError:
+        return joblib.load(path)
+    if torch.cuda.is_available():
+        return joblib.load(path)
+    original = torch.load
+    torch.load = lambda *args, **kwargs: original(*args, **{**kwargs, "map_location": "cpu"})
+    try:
+        return joblib.load(path)
+    finally:
+        torch.load = original
+
+
 def predict_from_matrix(bundle, X):
     """Predicted price in MAD (smearing included) from the model's input matrix."""
     y = predict_scaled(bundle["model"], bundle["kind"], X) + bundle["smear_shift"]

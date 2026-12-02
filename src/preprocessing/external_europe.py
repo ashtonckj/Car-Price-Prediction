@@ -4,8 +4,8 @@ New, unseen data for the saved models (src/external/evaluate_saved_models.py), i
 Source: KTHESAT, "European Used Cars 100k Sample", Hugging Face, CC BY-NC 4.0 (mobile.de / AutoScout24, prices in euros).
 
 Prices are converted to MAD and get the same price rules as full.py; brand / model names, fuel, gearbox, mileage and
-equipment are mapped to the Moroccan form. Fiscal Power, Condition and Doors are not in the data and are filled by the
-saved model. Only car models seen in training and prices inside the training price range are kept (training_reference).
+equipment are mapped to the Moroccan form. Missing Condition comes from training cars of the same age and mileage,
+Fiscal Power from the horsepower (fiscal_power_from_hp); what is still missing is filled by the saved model. Only car models seen in training and prices inside the training price range are kept (training_reference).
 See REPORT.md section 10.
 """
 import json
@@ -21,18 +21,22 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
 from src.preprocessing import full
+from src.shared import core_utils
 
 RAW_CSV = ROOT_DIR / "data" / "external" / "european_used_cars_100k.csv"
 OUT_PATH = ROOT_DIR / "data" / "processed" / "cars_europe.csv"
 DOWNLOAD_URL = "https://huggingface.co/datasets/KTHESAT/european-used-cars-100k-sample"
 
-# Euro -> dirham. One fixed rate for every row, so R2 and MAPE do not depend on it. 2026 average about 10.76-10.77 MAD per
+# Euro -> dirham. One fixed (real) rate for every row. It does change R2 / MAPE and the rows inside the training price range,
+# so it is not tuned to the scores (a higher rate made every model worse). 2026 average about 10.76-10.77 MAD per
 # euro (wise.com / valutafx.com, range 10.59-10.94). Update the rate (and this comment) if you use another one.
 MAD_PER_EUR = 10.77
 ROUND_PRICE_TO = 10      # MAD
 COLLECTION_YEAR = 2026   # snapshot of October 2026: later registration years are typing errors
 TRAINING_YEAR = 2024     # cars_full.csv snapshot year: shift Year by -(COLLECTION_YEAR - TRAINING_YEAR) so car age matches
 
+AGE_BANDS = [-1, 3, 7, 12, 20, 100]  # years, for the Condition fill
+MILEAGE_BAND_QUANTILES = [0.2, 0.4, 0.6, 0.8]  # training mileage quintiles, for the Condition fill
 MIN_SEEN = 10  # training cars a Brand + Model needs to count as seen (= OneHotEncoder min_frequency in core_utils)
 
 BRAND_NAMES = {"MINI": "Mini", "SEAT": "Seat", "CUPRA": "Cupra", "Andere": "Autres", "Sonstige": "Autres"}
@@ -148,14 +152,37 @@ def equipment_amount(text):
 
 def training_reference():
     """From the training rows of cars_full.csv (same split and price range as core_utils.load_data_full, i.e. the rows the
-    saved a2 / b1 models were trained on): the Brand + Model pairs with at least MIN_SEEN cars, and the log-price range."""
+    saved a2 / b1 models were trained on): those rows, the Brand + Model pairs with at least MIN_SEEN cars, and the log-price range."""
     from src.shared.core_utils import PRICE_QUANTILES, read_processed, split_rows
     cars = read_processed(full.OUT_PATH, full.main)
     X_train, y_train, *_ = split_rows(cars.drop(columns="Log Price"), cars[["Log Price"]])
     low, high = y_train["Log Price"].quantile(list(PRICE_QUANTILES))
     X_train = X_train[y_train["Log Price"].between(low, high)]
     counts = X_train.groupby(["Brand", "Model"]).size()
-    return set(counts[counts >= MIN_SEEN].index), (low, high)
+    return X_train, set(counts[counts >= MIN_SEEN].index), (low, high)
+
+
+def fill_condition(df, train):
+    """Missing Condition -> the most common training Condition of cars with the same age band and mileage band (an old,
+    high-mileage car gets a lower condition than the overall most common one)."""
+    edges = train["Mileage"].quantile(MILEAGE_BAND_QUANTILES).to_numpy()
+    bands = lambda d: d.assign(**{"Age Band": pd.cut(TRAINING_YEAR - d["Year"], AGE_BANDS).astype(str),
+                                  "Mileage Band": np.searchsorted(edges, d["Mileage"])})
+    df = bands(df)
+    core_utils.fill_from_train("Condition", [["Age Band", "Mileage Band"]], None, bands(train), df)
+    return df.drop(columns=["Age Band", "Mileage Band"])
+
+
+def fiscal_power_from_hp(df, train):
+    """Moroccan CV is not in the listings. The car's horsepower rank inside its Brand + Model + Fuel (European cars) picks
+    the training CV at the same rank: a 150 hp Golf diesel gets a higher CV than a 90 hp one. NaN for unseen groups."""
+    keys = ["Brand", "Model", "Fuel"]
+    rank = df.groupby(keys)["power_hp"].rank(pct=True).fillna(0.5)
+    sorted_cv = {k: np.sort(v.to_numpy()) for k, v in train.dropna(subset=["Fiscal Power (CV)"]).groupby(keys)["Fiscal Power (CV)"]}
+    def pick(key, r):
+        cv = sorted_cv.get(key)
+        return np.nan if cv is None else cv[min(int(r * len(cv)), len(cv) - 1)]
+    return [pick(k, r) for k, r in zip(zip(*(df[c] for c in keys)), rank)]
 
 
 def mileage_range(km) -> str:
@@ -170,7 +197,9 @@ def mileage_range(km) -> str:
 
 
 def preprocess(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
+    # The same car listed on both portals (mobile.de and AutoScout24): keep one, so it cannot be in both the calibration
+    # and the scoring cars of evaluate_saved_models.py
+    df = df.drop_duplicates(subset=["make", "model", "first_registration_year", "mileage_km", "price_eur"]).copy()
 
     # Price: euros -> MAD (rounded to 10 MAD), same price rules as full.py (placeholder test on the original euro value)
     df = df.dropna(subset=["price_eur"])
@@ -205,13 +234,16 @@ def preprocess(df: pd.DataFrame) -> pd.DataFrame:
     df["Fiscal Power Above 41"] = 0
     df["Condition"] = np.where((df["first_registration_year"] >= COLLECTION_YEAR - 1) & (df["mileage_km"] <= 100), 6, np.nan)
     df["Number of Doors"] = df["body_type"].map(DOOR_BY_BODY_TYPE)
-    df["Fiscal Power (CV)"] = np.nan  # horsepower is not Moroccan Fiscal Power (CV); filled by the saved model
 
     df = df.dropna(subset=["Fuel", "Gearbox"])
-    seen, (low, high) = training_reference()
+    train, seen, (low, high) = training_reference()
     df = df[[pair in seen for pair in zip(df["Brand"], df["Model"])]].copy()  # only car models the saved models were trained on
     df["Log Price"] = np.log1p(df["Price"])
-    df = df[df["Log Price"].between(low, high)]  # only prices inside the training price range
+    df = df[df["Log Price"].between(low, high)].copy()  # only prices inside the training price range
+
+    # Missing values learned from the training rows only (no European price is used)
+    df = fill_condition(df, train)
+    df["Fiscal Power (CV)"] = fiscal_power_from_hp(df, train)
     return df[full.FEATURE_COLUMNS + ["Log Price"]].drop_duplicates()
 
 

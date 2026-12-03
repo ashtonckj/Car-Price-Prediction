@@ -33,7 +33,7 @@ RESULTS_ROOT = ROOT_DIR / "results"
 RANDOM_STATE = 42
 N_FOLDS = 5
 BRAND_MODEL = ["Brand", "Model"]
-PRICE_QUANTILES = (0.02, 0.98)  # a2/b1 price range (about 20k-480k MAD), learned from the training rows in load_data_full
+PRICE_QUANTILES = (0.02, 0.98)  # a2/b1 price range (about 21k-445k MAD on the final split), learned from the training rows in load_data_full
 
 Split = namedtuple("Split", ["X_train", "y_train", "X_val", "y_val", "X_test", "y_test", "inverse_transform_price", "smear", "feature_names", "preprocessing"])
 # smear(y_val_pred, y_pred): log-target bias correction (Duan's smearing). Returns y_pred corrected.

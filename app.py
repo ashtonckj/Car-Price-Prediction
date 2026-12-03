@@ -1,7 +1,7 @@
 """Interactive Car Price Prediction prototype using the best B2 Ensemble model.
 
 Run with:
-    py -m streamlit run Car-Price-Prediction/app.py
+    streamlit run app.py   (from the project folder, as in the README)
 """
 import difflib
 import sys

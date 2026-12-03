@@ -46,7 +46,7 @@ def main():
         for metric in STAGE_METRICS:
             pivot = everything.pivot_table(index="Model", columns="Stage", values=metric)[list(tables)]
             higher_is_better = metric == "R2"
-            best_stage_score = pivot.max(axis=1) if higher_is_better else pivot.min(axis=1)  # b1_tuned only has a few models
+            best_stage_score = pivot.max(axis=1) if higher_is_better else pivot.min(axis=1)  # rank each model by its best stage
             pivot = pivot.loc[best_stage_score.sort_values(ascending=not higher_is_better).index]
             pivot.to_csv(OUT_DIR / f"stages_{metric}.csv")
             plot_stage_comparison(pivot, metric, OUT_DIR / f"stages_{metric}.png")

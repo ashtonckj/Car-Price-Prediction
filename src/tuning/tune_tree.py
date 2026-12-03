@@ -22,7 +22,7 @@ PARAM_GRIDS = {
         "criterion": ["squared_error", "absolute_error"],
         "ccp_alpha": [0.0, 0.001, 0.01, 0.05],
     }),
-    # 6 x 3 x 4 x 3 x 3 = 648 combinations
+    # 11 x 2 x 4 x 3 x 3 = 792 combinations
     "Random Forest": ("tree_tuning_random_forest", {
         "max_depth": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, None],
         "max_features": [1.0, "sqrt"],

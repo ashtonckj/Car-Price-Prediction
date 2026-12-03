@@ -23,7 +23,7 @@ BEST_PARAMS = {
     "b1_tuned": {
         "Ridge": {'alpha': 0.31622776601683794, 'fit_intercept': True, 'clip': 3, 'year_cross': True},
         "Huber": {'epsilon': 2.5, 'alpha': 0.1, 'max_iter': 500, 'clip': 3, 'year_cross': True},
-        "Polynomial Regression": {'degree': 2, 'interaction_only': False, 'fit_intercept': False, 'clip': 3.0, 'year_cross': True},  # chosen on 5-fold CV RMSE
+        "Polynomial Regression": {'degree': 2, 'interaction_only': True, 'fit_intercept': False, 'clip': 3.0, 'year_cross': True},  # chosen on 5-fold CV RMSE
     },
 }
 

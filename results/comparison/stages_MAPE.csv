@@ -4,7 +4,7 @@ Neural networks: MLP,15.5758,12.207,11.9799
 Neural networks: DCN-V2,14.4923,12.0281,11.9948
 Tree-based models: Random Forest,16.601,12.4201,12.3621
 Neural networks: TabNet,30.5649,13.1376,12.3918
-Linear models: Polynomial Regression,28.4807,14.0297,12.7589
+Linear models: Polynomial Regression,28.4807,14.0297,12.8841
 Linear models: Huber,22.0025,14.9753,12.9816
 Linear models: Ridge,28.4564,15.0126,13.0767
 Tree-based models: Decision Tree,20.5874,16.4539,14.1663

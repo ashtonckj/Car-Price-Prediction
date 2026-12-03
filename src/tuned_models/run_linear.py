@@ -21,8 +21,8 @@ from src.shared.stages import choose_stage, load_data
 
 BEST_PARAMS = {
     "b1_tuned": {
-        "Ridge": {'alpha': 0.5623413251903491, 'fit_intercept': True, 'solver': 'sparse_cg', 'tol': 0.001},
-        "Huber": {'epsilon': 2.5, 'alpha': 1e-05, 'max_iter': 100},
+        "Ridge": {'alpha': 0.31622776601683794, 'fit_intercept': True, 'clip': 3, 'year_cross': True},
+        "Huber": {'epsilon': 2.5, 'alpha': 0.1, 'max_iter': 500, 'clip': 3, 'year_cross': True},
         "Polynomial Regression": {'degree': 2, 'interaction_only': False, 'fit_intercept': False, 'clip': 3.0, 'year_cross': True},  # chosen on 5-fold CV RMSE
     },
 }
@@ -93,4 +93,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Run main() from the module imported as src.tuned_models.run_linear, so the saved Polynomial / clipped models refer to
+    # clip_values / one_hot_times_year by that name and not by "__main__" (see src/shared/saved_models.py)
+    from src.tuned_models import run_linear
+    run_linear.main()

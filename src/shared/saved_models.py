@@ -3,7 +3,7 @@
 One file per model, saved_models/<stage>/<family>_<model>.joblib (stored with Git LFS), holding a dict with the model
 (moved to the CPU), its kind, the preprocessing learned from the training rows, its smearing shift, and reference info.
 
-Pickle stores where a class lives, so scripts that define custom classes (run_neural.py, run_distance.py) re-import
+Pickle stores where a class lives, so scripts that define custom classes or functions (run_neural.py, run_distance.py, run_linear.py) re-import
 themselves under their package name before running main(); otherwise only that script could load its files.
 """
 import copy

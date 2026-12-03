@@ -12,7 +12,12 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.append(str(ROOT_DIR))
 
-from src.shared.core_utils import N_FOLDS, RESULTS_ROOT, compute_metrics, n_numeric_columns
+from src.shared.core_utils import (
+    N_FOLDS,
+    RESULTS_ROOT,
+    compute_metrics,
+    n_numeric_columns,
+)
 from src.shared.experiment import choose_models, fit_predict
 from src.shared.stages import choose_stage, load_data
 from src.shared.tuning import tune_family, validation_scores

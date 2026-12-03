@@ -8,25 +8,25 @@
   "models": {
     "Stacking (Ridge)": {
       "metrics": {
-        "RMSE": 20878.4977,
-        "MAE": 12735.745,
-        "R2": 0.9348,
-        "MAPE": 11.479
+        "RMSE": 20883.5766,
+        "MAE": 12738.1632,
+        "R2": 0.9347,
+        "MAPE": 11.4757
       },
       "cv": null,
-      "fit_time_s": 3218.06,
-      "predict_time_s": 370.77
+      "fit_time_s": 8989.8,
+      "predict_time_s": 554.31
     },
     "Blending (Optimal)": {
       "metrics": {
-        "RMSE": 20945.8716,
-        "MAE": 12739.9661,
+        "RMSE": 20952.8043,
+        "MAE": 12742.4304,
         "R2": 0.9343,
-        "MAPE": 11.5092
+        "MAPE": 11.5055
       },
       "cv": null,
-      "fit_time_s": 3218.06,
-      "predict_time_s": 370.77
+      "fit_time_s": 8989.8,
+      "predict_time_s": 554.31
     }
   }
 }

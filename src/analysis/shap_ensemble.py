@@ -150,8 +150,6 @@ def run_ensemble_shap(eval_sample_size: int = 50) -> None:
     print(f"[1/4] Loading ensemble bundle from {MODEL_PATH.relative_to(ROOT_DIR)} ...")
     bundle = load_bundle(MODEL_PATH)
     ensemble = bundle["model"]
-    w = ensemble.meta_ridge.coef_
-    intercept = float(ensemble.meta_ridge.intercept_)
 
     print(f"[2/4] Loading data ({STAGE_KEY} / cars_full) ...")
     split = load_data(STAGE_KEY)

@@ -80,8 +80,7 @@ values from similar cars, scales the numbers and predicts the log price.
 - **The two stages are not scored on the same cars** (a1: 12,271 test cars, a2: 11,831), because removing the cheapest and
   most expensive cars is itself part of the full preprocessing. So the a1 → a2 gain has two causes that must both be named:
   (1) the price range removes the cars that are hardest to predict, and (2) the column preprocessing (names, imputation,
-  scaling, log target). An earlier check with both stages on exactly the same cars showed that the column preprocessing
-  alone lowers the typical error by about a quarter (linear models: MAE about 26k → 19–21k MAD), while R2 rose only 0.02–0.05.
+  scaling, log target). No saved result scores both stages on the same cars, so the two causes are not separated.
 - **Radius Neighbours in a1 (R2 0.005) is not a bug, and it shows why scaling matters.** It averages the cars within a
   fixed distance of 1.0. Without scaling, Year and Mileage are in years and kilometres, so almost no car has another car that
   close, and it falls back to the average price for nearly every car, which gives R2 ≈ 0. With scaled features (a2) the

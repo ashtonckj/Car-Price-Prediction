@@ -6,7 +6,6 @@ Source: KTHESAT, "European Used Cars 100k Sample", Hugging Face, CC BY-NC 4.0 (m
 Prices are converted to MAD and get the same price rules as full.py; brand / model names, fuel, gearbox, mileage and
 equipment are mapped to the Moroccan form. Missing Condition comes from training cars of the same age and mileage,
 Fiscal Power from the horsepower (fiscal_power_from_hp); what is still missing is filled by the saved model. Only car models seen in training and prices inside the training price range are kept (training_reference).
-See REPORT.md section 10.
 """
 import json
 import re

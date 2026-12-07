@@ -4,8 +4,6 @@ Predicting used-car prices (in Moroccan dirham, MAD) from the **Moroccan Used Ca
 Four model families are compared — **linear, tree-based, distance-based and neural networks** — first with default
 parameters (Part A), then tuned, combined into ensembles and tested on real-world European listings (Part B).
 
-The reasoning and numbers behind every decision are in [REPORT.md](REPORT.md).
-
 ## Setup
 
 Python 3.13.
@@ -69,8 +67,7 @@ Car-Price-Prediction/
 ├── saved_models/                         one folder per stage: trained models with their preprocessing (.joblib)
 ├── app.py                                Streamlit web app: price prediction with the best b2 ensemble
 ├── requirements.txt
-├── README.md
-└── REPORT.md
+└── README.md
 ```
 
 ## Stages
